@@ -1,3 +1,21 @@
+// ========== 1. सबसे ऊपर (Top में) यह License Code पेस्ट करें ==========
+const SECRET_SALT = "DESMOS_AMAR_PRIVATE_KEY_2026_!@#";
+const LIC_KEY = "desmos_license_data";
+const DEV_KEY = "desmos_device_id";
+const TIME_KEY = "desmos_last_seen_ts";
+
+function getDeviceId() { ... }
+async function generateSignature(deviceId, plan, expiryStr) { ... }
+async function activateLicense(accessCode) { ... }
+async function checkLicenseStatus() { ... }
+function parseYYYYMMDD(str) { ... }
+// ========== License Code यहाँ खत्म होता है ==========
+
+
+// ========== 2. इसके ठीक नीचे आपका पुराना script.js कोड रहेगा ==========
+const STORAGE_KEY = "desmos_config_v1";
+const MAX_MEDIA_BYTES = 14 * 1024 * 1024;
+// ... बाकी पूरा पुराना कोड वैसे ही रहेगा
 /* =========================================================
    DESMOS: Splash + 0..1 Boot Animation + Encrypted ntfy.sh
    Multi-Room Chat + Media Preview + Room-Gated WebRTC Call
