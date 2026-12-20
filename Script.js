@@ -1,21 +1,111 @@
-// ========== 1. सबसे ऊपर (Top में) यह License Code पेस्ट करें ==========
+/* =========================================================
+   0. DESMOS Offline Time-Bound License Manager
+   Plans: M (Monthly), Y (Yearly), L (Lifetime)
+   ========================================================= */
+
+// इस SECRET_SALT को अपनी पसंद से बदल लें (और keygen.html में भी बिल्कुल यही रखें)
 const SECRET_SALT = "DESMOS_AMAR_PRIVATE_KEY_2026_!@#";
+
 const LIC_KEY = "desmos_license_data";
 const DEV_KEY = "desmos_device_id";
 const TIME_KEY = "desmos_last_seen_ts";
 
-function getDeviceId() { ... }
-async function generateSignature(deviceId, plan, expiryStr) { ... }
-async function activateLicense(accessCode) { ... }
-async function checkLicenseStatus() { ... }
-function parseYYYYMMDD(str) { ... }
-// ========== License Code यहाँ खत्म होता है ==========
+// 1. यूनिक Device ID बनाएँ / लाएँ
+function getDeviceId() {
+  let id = localStorage.getItem(DEV_KEY);
+  if (!id) {
+    const rand = Math.random().toString(36).substring(2, 8).toUpperCase();
+    id = "DSM-" + rand;
+    localStorage.setItem(DEV_KEY, id);
+  }
+  return id;
+}
 
+// 2. हल्का SHA-256 सिग्नेचर बनाने वाला फ़ंक्शन (Web Crypto API)
+async function generateSignature(deviceId, plan, expiryStr) {
+  const raw = `${deviceId}|${plan}|${expiryStr}|${SECRET_SALT}`;
+  const buf = new TextEncoder().encode(raw);
+  const hashBuf = await crypto.subtle.digest("SHA-256", buf);
+  const hex = Array.from(new Uint8Array(hashBuf))
+    .map(b => b.toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase();
+  return hex.slice(0, 8);
+}
 
-// ========== 2. इसके ठीक नीचे आपका पुराना script.js कोड रहेगा ==========
-const STORAGE_KEY = "desmos_config_v1";
-const MAX_MEDIA_BYTES = 14 * 1024 * 1024;
-// ... बाकी पूरा पुराना कोड वैसे ही रहेगा
+// 3. एक्सेस कोड चेक करें और सेव करें
+// कोड फॉर्मेट: PLAN-YYYYMMDD-SIGNATURE (जैसे Y-20271220-9F3A1B2C)
+async function activateLicense(accessCode) {
+  const parts = accessCode.trim().toUpperCase().split("-");
+  if (parts.length !== 3) {
+    return { ok: false, msg: "गलत एक्सेस कोड फॉर्मेट!" };
+  }
+
+  const [plan, expiryStr, providedSig] = parts;
+  if (!["M", "Y", "L"].includes(plan)) {
+    return { ok: false, msg: "अमान्य प्लान टाइप!" };
+  }
+
+  const deviceId = getDeviceId();
+  const expectedSig = await generateSignature(deviceId, plan, expiryStr);
+
+  if (providedSig !== expectedSig) {
+    return { ok: false, msg: "यह कोड इस डिवाइस के लिए अमान्य है!" };
+  }
+
+  if (plan !== "L") {
+    const expDate = parseYYYYMMDD(expiryStr);
+    if (!expDate || Date.now() > expDate.getTime()) {
+      return { ok: false, msg: "यह एक्सेस कोड एक्सपायर हो चुका है!" };
+    }
+  }
+
+  localStorage.setItem(LIC_KEY, JSON.stringify({ plan, expiryStr, sig: providedSig }));
+  localStorage.setItem(TIME_KEY, String(Date.now()));
+  return { ok: true, plan, expiryStr };
+}
+
+// 4. ऐप खुलते ही लाइसेंस की वैधता चेक करें
+async function checkLicenseStatus() {
+  const saved = JSON.parse(localStorage.getItem(LIC_KEY) || "null");
+  if (!saved) return { valid: false, reason: "लाइसेंस एक्टिव नहीं है।" };
+
+  const deviceId = getDeviceId();
+  const expectedSig = await generateSignature(deviceId, saved.plan, saved.expiryStr);
+  if (saved.sig !== expectedSig) {
+    return { valid: false, reason: "लाइसेंस डेटा में छेड़छाड़ पाई गई।" };
+  }
+
+  // एंटी-चीट: फोन की तारीख पीछे करने से रोकें
+  const now = Date.now();
+  const lastSeen = Number(localStorage.getItem(TIME_KEY) || 0);
+  if (now + 60000 < lastSeen) {
+    return { valid: false, reason: "फोन की तारीख बदली गई है। नया एक्सेस कोड दर्ज करें।" };
+  }
+  localStorage.setItem(TIME_KEY, String(Math.max(now, lastSeen)));
+
+  if (saved.plan === "L") {
+    return { valid: true, label: "Lifetime Access" };
+  }
+
+  const expDate = parseYYYYMMDD(saved.expiryStr);
+  if (!expDate || now > expDate.getTime()) {
+    return { valid: false, reason: "आपका एक्सेस समाप्त हो गया है। नया कोड लें।" };
+  }
+
+  const daysLeft = Math.ceil((expDate.getTime() - now) / (1000 * 60 * 60 * 24));
+  const label = saved.plan === "M" ? `Monthly (${daysLeft} दिन शेष)` : `Yearly (${daysLeft} दिन शेष)`;
+  return { valid: true, label };
+}
+
+function parseYYYYMMDD(str) {
+  if (!/^\d{8}$/.test(str)) return null;
+  const y = Number(str.slice(0, 4));
+  const m = Number(str.slice(4, 6)) - 1;
+  const d = Number(str.slice(6, 8));
+  return new Date(y, m, d, 23, 59, 59);
+}
+
 /* =========================================================
    DESMOS: Splash + 0..1 Boot Animation + Encrypted ntfy.sh
    Multi-Room Chat + Media Preview + Room-Gated WebRTC Call
@@ -47,6 +137,7 @@ let seenIds = new Set();
 let roomMessages = {}; // { "1": [msgObj...] }
 let unreadCounts = {}; // { "1": 0 }
 let eventSources = {}; // { "1": EventSource }
+let appInitialized = false;
 
 // WebRTC State
 let peerConn = null;
@@ -67,6 +158,14 @@ const chatScreen = document.getElementById("chat-screen");
 const exprEl = document.getElementById("calc-expression");
 const resEl = document.getElementById("calc-result");
 
+// License DOM References
+const licenseScreen = document.getElementById("license-screen");
+const licDeviceIdEl = document.getElementById("lic-device-id");
+const btnCopyDevId = document.getElementById("btn-copy-dev-id");
+const licCodeInput = document.getElementById("lic-code-input");
+const licErrorEl = document.getElementById("lic-error");
+const btnActivateLic = document.getElementById("btn-activate-lic");
+
 const configModal = document.getElementById("config-modal");
 const cfgPrefix = document.getElementById("cfg-prefix");
 const cfgRooms = document.getElementById("cfg-rooms");
@@ -86,21 +185,80 @@ const btnAnswerCall = document.getElementById("btn-answer-call");
 const btnEndCall = document.getElementById("btn-end-call");
 const remoteAudio = document.getElementById("remote-audio");
 
-/* ---------------- 1. Boot & Splash Animation ---------------- */
+/* ---------------- 1. Boot, Splash & License Check ---------------- */
 window.addEventListener("DOMContentLoaded", () => {
   initCalculator();
   initConfigUI();
   initChatUI();
-  connectAllRooms();
+  initLicenseUI();
 
-  // Splash logo for 1.4s -> number sequence 0, 9, 8, ..., 1 -> ready status
-  setTimeout(() => {
+  // Splash logo for 1.4s -> License Check -> Boot Animation
+  setTimeout(async () => {
     splashEl.classList.add("hide");
-    runNumberBootAnimation();
+    await verifyAndStartApp();
   }, 1400);
 });
 
-function runNumberBootAnimation() {
+async function verifyAndStartApp() {
+  const status = await checkLicenseStatus();
+  if (!status.valid) {
+    showLicenseLock(status.reason);
+    return;
+  }
+
+  if (licenseScreen) licenseScreen.classList.add("hidden");
+  if (!appInitialized) {
+    connectAllRooms();
+    appInitialized = true;
+  }
+  runNumberBootAnimation(status.label);
+}
+
+function showLicenseLock(reason) {
+  if (!licenseScreen) return;
+  if (licDeviceIdEl) licDeviceIdEl.value = getDeviceId();
+  if (licErrorEl) licErrorEl.textContent = reason || "";
+  licenseScreen.classList.remove("hidden");
+}
+
+function initLicenseUI() {
+  if (!licenseScreen) return;
+
+  if (btnCopyDevId) {
+    btnCopyDevId.addEventListener("click", async () => {
+      const id = getDeviceId();
+      try {
+        await navigator.clipboard.writeText(id);
+        btnCopyDevId.textContent = "Copied!";
+      } catch {
+        licDeviceIdEl.select();
+        document.execCommand("copy");
+        btnCopyDevId.textContent = "Copied!";
+      }
+      setTimeout(() => { btnCopyDevId.textContent = "Copy"; }, 1800);
+    });
+  }
+
+  if (btnActivateLic) {
+    btnActivateLic.addEventListener("click", async () => {
+      const code = licCodeInput.value.trim();
+      if (!code) {
+        licErrorEl.textContent = "कृपया एक्सेस कोड दर्ज करें।";
+        return;
+      }
+      const res = await activateLicense(code);
+      if (!res.ok) {
+        licErrorEl.textContent = res.msg;
+        return;
+      }
+      licErrorEl.textContent = "";
+      licCodeInput.value = "";
+      await verifyAndStartApp();
+    });
+  }
+}
+
+function runNumberBootAnimation(planLabel) {
   const sequence = ["0", "9", "8", "7", "6", "5", "4", "3", "2", "1"];
   const colors = [
     "#00e5ff", "#ff4081", "#7c4dff", "#ff9100", "#00e676",
@@ -121,9 +279,11 @@ function runNumberBootAnimation() {
 
       if (idx === sequence.length - 1) {
         setTimeout(() => {
-          bootStatusEl.textContent = "Application ready to use";
+          bootStatusEl.textContent = planLabel
+            ? `Application ready to use • ${planLabel}`
+            : "Application ready to use";
           bootStatusEl.style.opacity = "1";
-          setTimeout(() => { bootStatusEl.style.opacity = "0"; }, 2600);
+          setTimeout(() => { bootStatusEl.style.opacity = "0"; }, 3000);
         }, 200);
       }
     }, idx * stepDelay);
@@ -378,7 +538,14 @@ function initChatUI() {
   btnEndCall.addEventListener("click", endCall);
 }
 
-function openChatScreen(roomId) {
+async function openChatScreen(roomId) {
+  // चैट रूम खोलते समय भी लाइसेंस चेक करें (ताकि एक्सपायर होने पर तुरंत लॉक हो जाए)
+  const status = await checkLicenseStatus();
+  if (!status.valid) {
+    showLicenseLock(status.reason);
+    return;
+  }
+
   isChatOpen = true;
   calcScreen.classList.remove("active");
   chatScreen.classList.add("active");
