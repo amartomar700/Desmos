@@ -15,6 +15,29 @@
     <div class="splash-sub">SECURE ENGINE</div>
   </div>
 
+  <!-- Access Code Lock Screen (License Activation) -->
+  <div id="license-screen" class="modal hidden">
+    <div class="modal-card" style="text-align: center;">
+      <h3>DESMOS Activation</h3>
+      <p class="hint">इस ऐप का उपयोग करने के लिए वैलिड एक्सेस कोड दर्ज करें।</p>
+
+      <label style="text-align: left;">आपका Device ID (एडमिन को भेजें):</label>
+      <div style="display: flex; gap: 8px; margin-bottom: 10px;">
+        <input type="text" id="lic-device-id" readonly style="text-align: center; font-weight: bold; color: #00e5ff;" />
+        <button id="btn-copy-dev-id" class="btn-secondary" style="flex: 0 0 80px;">Copy</button>
+      </div>
+
+      <label style="text-align: left;">Access Code:</label>
+      <input type="text" id="lic-code-input" placeholder="M-20270120-A8F3D91C" style="text-transform: uppercase; text-align: center;" />
+
+      <div id="lic-error" style="color: #ff3b5c; font-size: 12px; min-height: 18px; margin-top: 8px;"></div>
+
+      <div class="modal-actions">
+        <button id="btn-activate-lic" class="btn-primary">Activate App</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Calculator View (Default Disguise) -->
   <div id="calc-screen" class="screen active">
     <div id="boot-status"></div>
