@@ -1310,9 +1310,18 @@
       }
       if (val === "=") {
         const cleanCode = expr.trim();
-        if (getActiveUnlockCodes().has(cleanCode)) {
-          expr = ""; updateDisplay(); openAuthBox(""); return;
-        }
+       if (getActiveUnlockCodes().has(cleanCode)) {
+  expr = "";
+  updateDisplay();
+  const savedRoom = localStorage.getItem("desmos_last_room");
+  const savedPass = localStorage.getItem("desmos_last_pass");
+  if (savedRoom && savedPass) {
+    connectToRoom(savedRoom, savedPass);
+  } else {
+    openAuthBox("");
+  }
+  return;
+}
         if (!expr) return;
         calcHistory.textContent = expr;
         const computed = evaluateExpression(expr);
@@ -1342,6 +1351,7 @@
       myName = rName;
       localStorage.setItem("desmos_name", myName);
       localStorage.setItem("desmos_last_room", rCode);
+      localStorage.setItem("desmos_last_pass", rPass);
       saveRoomToList(rCode);
       connectToRoom(rCode, rPass);
     });
