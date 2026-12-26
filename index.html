@@ -1,354 +1,853 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="hi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Calculator</title>
+  <meta name="theme-color" content="#0f172a" />
+  <title>DESMOS Calculator</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
-    :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --btn: #334155;
-      --accent: #38bdf8;
-      --danger: #ef4444;
-      --ok: #22c55e;
-      --text: #f8fafc;
-      --muted: #94a3b8;
+    * { box-sizing: border-box; }
+    html, body {
+      height: 100%;
+      overflow: hidden;
     }
-    * { box-sizing: border-box; -webkit-user-select: none; user-select: none; }
-    input, textarea { -webkit-user-select: text; user-select: text; }
-
     body {
-      margin: 0; font-family: system-ui, -apple-system, sans-serif;
-      background: var(--bg); color: var(--text); height: 100dvh; overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      margin: 0;
+      padding: 12px;
     }
-    .screen { display: none; height: 100dvh; flex-direction: column; }
-    .screen.active { display: flex; }
 
-    /* Blur on tab switch / background */
-    body.privacy-blur .screen { filter: blur(18px); }
-
-    /* 1. Calculator UI (Upar shift kiya hua - no cut on mobile) */
-    #calc-screen {
-      justify-content: flex-start;
-      padding: 12px 16px 24px 16px;
-      max-width: 420px;
-      margin: 0 auto;
+    /* Auto-update banner */
+    #updateBanner {
       width: 100%;
+      max-width: 390px;
+      background: #0284c7;
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 12px;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+    }
+    #updateBanner button {
+      background: #fff;
+      color: #0f172a;
+      border: none;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    .app-box {
+      width: 100%;
+      max-width: 390px;
+      background: #1e293b;
+      border-radius: 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+      border: 1px solid #334155;
+      position: relative;
+    }
+    .hidden { display: none !important; }
+
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+
+    /* CALCULATOR UI */
+    #calcView { padding: 20px 16px 16px; }
+    .calc-brand {
+      font-size: 12px;
+      color: #94a3b8;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .calc-history {
+      font-size: 14px;
+      color: #64748b;
+      text-align: right;
+      min-height: 20px;
+      padding: 0 8px;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .display {
+      width: 100%;
+      height: 68px;
+      font-size: 38px;
+      font-weight: 500;
+      text-align: right;
+      padding: 8px;
+      border: none;
+      background: transparent;
+      color: #f8fafc;
+      outline: none;
+      margin-bottom: 16px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    button.key {
+      height: 62px;
+      font-size: 22px;
+      font-weight: 500;
+      border: none;
+      border-radius: 14px;
+      background: #334155;
+      color: #f8fafc;
+      cursor: pointer;
+      transition: transform 0.08s, background 0.25s, box-shadow 0.25s;
+    }
+    button.key:active { transform: scale(0.95); background: #475569; }
+    button.fn { background: #475569; color: #e2e8f0; }
+    button.op { background: #2563eb; color: #fff; font-size: 24px; }
+    button.eq { background: #10b981; color: #fff; font-size: 26px; }
+
+    /* Stealth Notification Color Change on assigned Calculator Number */
+    button.key.notify-active {
+      background: #0d9488 !important;
+      color: #ecfdf5 !important;
+      box-shadow: 0 0 0 2px #2dd4bf, 0 0 14px rgba(45, 212, 191, 0.55);
+    }
+
+    /* ROOM MANAGER & SETTINGS */
+    #authBox {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 88vh;
       overflow-y: auto;
     }
-    #calc-display {
-      text-align: right; font-size: 2.4rem; padding: 12px 8px;
-      color: var(--text); word-break: break-all; min-height: 64px;
+    #authBox h3 { margin: 0; font-size: 18px; color: #38bdf8; }
+    #authBox p { margin: 0; font-size: 11px; color: #94a3b8; }
+    .section-card {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
     }
-    .calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-    .calc-btn {
-      position: relative; background: var(--panel); color: var(--text); border: none;
-      border-radius: 14px; padding: 16px 10px; font-size: 1.35rem; cursor: pointer;
+    .section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #38bdf8;
+      font-weight: 600;
     }
-    .calc-btn.op { background: var(--btn); color: var(--accent); }
-    .calc-btn.eq { background: var(--accent); color: #0f172a; font-weight: 700; }
-    .stealth-dot {
-      display: none; position: absolute; top: 8px; right: 8px;
-      width: 9px; height: 9px; border-radius: 50%; background: var(--danger);
+    .saved-rooms {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
     }
-    .stealth-dot.show { display: block; }
+    .room-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      padding: 7px 10px;
+      border-radius: 10px;
+      font-size: 12px;
+    }
+    .room-row-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      flex: 1;
+      min-width: 0;
+    }
+    .room-row-left span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+    .room-row select {
+      background: #0f172a;
+      color: #e2e8f0;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 4px 6px;
+      font-size: 11px;
+    }
+    .del-x {
+      color: #f87171;
+      font-weight: bold;
+      cursor: pointer;
+      padding: 0 4px;
+      font-size: 15px;
+    }
+    .field-group { display: flex; flex-direction: column; gap: 3px; }
+    .field-group label { font-size: 11px; color: #cbd5e1; }
+    .field-group input {
+      padding: 9px 11px;
+      border-radius: 9px;
+      border: 1px solid #475569;
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 14px;
+      outline: none;
+    }
+    .field-group input:focus { border-color: #38bdf8; }
+    .inline-row { display: flex; gap: 8px; align-items: center; }
+    .inline-row input { flex: 1; min-width: 0; }
+    .btn-small {
+      padding: 9px 12px;
+      background: #0ea5e9;
+      color: #fff;
+      border: none;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .auth-actions { display: flex; gap: 8px; margin-top: 2px; }
+    .btn-primary {
+      flex: 1;
+      padding: 11px;
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-cancel {
+      padding: 11px 16px;
+      background: #334155;
+      color: #e2e8f0;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .note-msg { font-size: 11px; color: #34d399; min-height: 14px; }
 
-    /* 2. Welcome Splash */
-    #welcome-screen {
-      justify-content: center; align-items: center; text-align: center; gap: 12px;
-      background: radial-gradient(circle at center, #1e293b, #0f172a);
+    /* CHAT UI */
+    #chatView {
+      display: flex;
+      flex-direction: column;
+      height: 550px;
+      max-height: 90vh;
+      background: #0f172a;
     }
-    .logo-badge {
-      width: 84px; height: 84px; border-radius: 24px; background: var(--accent);
-      color: #0f172a; display: flex; align-items: center; justify-content: center;
-      font-size: 2.2rem; font-weight: 900; box-shadow: 0 0 30px rgba(56,189,248,0.4);
+    .chat-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 14px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+    }
+    .header-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #f59e0b;
+      flex-shrink: 0;
+    }
+    .dot.online { background: #10b981; }
+    .room-info { display: flex; flex-direction: column; min-width: 0; }
+    .room-info strong {
+      font-size: 14px;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .room-info span { font-size: 11px; color: #94a3b8; }
+    .header-btns { display: flex; gap: 6px; align-items: center; }
+    .icon-action {
+      background: #334155;
+      color: #f8fafc;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 9px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .call-btn {
+      background: #059669;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 10px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .call-btn:disabled {
+      background: #334155;
+      color: #64748b;
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+    .exit-btn {
+      background: #dc2626;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 10px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
     }
 
-    /* 3. Chat UI */
-    #chat-header {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 10px 12px; background: var(--panel); border-bottom: 1px solid #334155;
+    /* Call Bar / Incoming Call */
+    #callBar {
+      background: #064e3b;
+      border-bottom: 1px solid #059669;
+      padding: 9px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: #ecfdf5;
     }
-    #chat-header .title { font-weight: 700; font-size: 1rem; display: flex; align-items: center; gap: 6px; }
-    #conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
-    #conn-dot.ok { background: var(--ok); }
-    #conn-dot.err { background: var(--danger); }
-    #chat-header .sub { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
-    .hdr-actions { display: flex; gap: 6px; }
-    .icon-btn {
-      background: var(--btn); color: var(--text); border: none; border-radius: 8px;
-      padding: 7px 10px; font-size: 0.85rem; cursor: pointer;
+    .call-bar-btns { display: flex; gap: 6px; }
+    .btn-accept {
+      background: #10b981;
+      color: #fff;
+      border: none;
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 12px;
     }
-    .icon-btn.danger { background: var(--danger); }
+    .btn-hangup {
+      background: #dc2626;
+      color: #fff;
+      border: none;
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 12px;
+    }
 
-    #alert-bar {
-      display: none; background: #7f1d1d; color: #fecaca; padding: 8px 12px;
-      font-size: 0.8rem; align-items: center; justify-content: space-between; gap: 8px;
+    .log {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
     }
-    #alert-bar.show { display: flex; }
-
-    #messages {
-      flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+    .sys-msg {
+      align-self: center;
+      font-size: 11px;
+      color: #94a3b8;
+      background: #1e293b;
+      padding: 4px 10px;
+      border-radius: 12px;
     }
+    .msg-wrap {
+      display: flex;
+      flex-direction: column;
+      max-width: 82%;
+      align-self: flex-start;
+    }
+    .msg-wrap.me { align-self: flex-end; }
+    .msg-meta {
+      font-size: 10px;
+      color: #94a3b8;
+      margin-bottom: 2px;
+      padding: 0 4px;
+    }
+    .msg-wrap.me .msg-meta { text-align: right; }
     .msg {
-      max-width: 82%; padding: 9px 12px; border-radius: 12px; font-size: 0.95rem;
-      line-height: 1.4; word-wrap: break-word;
+      background: #1e293b;
+      color: #f8fafc;
+      padding: 8px 12px;
+      border-radius: 12px 12px 12px 2px;
+      font-size: 14px;
+      word-break: break-word;
+      border: 1px solid #334155;
     }
-    .msg.me { align-self: flex-end; background: var(--accent); color: #0f172a; }
-    .msg.other { align-self: flex-start; background: var(--panel); color: var(--text); }
-    .msg.sys { align-self: center; background: transparent; color: var(--muted); font-size: 0.75rem; text-align: center; }
-    .msg .meta { font-size: 0.7rem; opacity: 0.75; margin-bottom: 3px; font-weight: 600; }
-    .msg img, .msg audio, .msg video { max-width: 100%; border-radius: 8px; margin-top: 6px; display: block; }
-    .msg a { color: inherit; text-decoration: underline; word-break: break-all; }
-
-    #emoji-bar {
-      display: none; gap: 8px; padding: 6px 10px; background: #0f172a;
-      border-top: 1px solid #334155; overflow-x: auto; font-size: 1.35rem;
+    .msg-wrap.me .msg {
+      background: #2563eb;
+      border-color: #3b82f6;
+      border-radius: 12px 12px 2px 12px;
     }
-    #emoji-bar.show { display: flex; }
-    #emoji-bar span { cursor: pointer; padding: 2px 4px; }
-
-    #composer {
-      display: flex; gap: 6px; padding: 8px 10px 12px 10px; background: var(--panel);
-      border-top: 1px solid #334155; align-items: center;
+    .msg img.chat-img {
+      max-width: 210px;
+      max-height: 220px;
+      border-radius: 8px;
+      display: block;
+      margin-top: 4px;
+      cursor: pointer;
     }
-    #msg-input {
-      flex: 1; padding: 10px 12px; border-radius: 10px; border: none;
-      background: var(--bg); color: var(--text); font-size: 1rem;
+    .file-card {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #e2e8f0;
+      text-decoration: none;
+      background: rgba(15, 23, 42, 0.45);
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-top: 2px;
     }
-
-    /* Settings Modal */
-    #settings-modal {
-      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75);
-      align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    .emoji-bar {
+      display: none;
+      gap: 10px;
+      padding: 8px 12px;
+      background: #1e293b;
+      border-top: 1px solid #334155;
+      overflow-x: auto;
+      font-size: 20px;
     }
-    #settings-modal.show { display: flex; }
-    .modal-card {
-      background: var(--panel); width: 100%; max-width: 380px; border-radius: 16px;
-      padding: 18px; display: flex; flex-direction: column; gap: 10px; max-height: 90dvh; overflow-y: auto;
+    .emoji-bar.show { display: flex; }
+    .emoji-bar span { cursor: pointer; user-select: none; }
+    .chat-row {
+      display: flex;
+      gap: 6px;
+      padding: 10px;
+      background: #1e293b;
+      border-top: 1px solid #334155;
+      align-items: center;
     }
-    .modal-card label { font-size: 0.8rem; color: var(--muted); }
-    .modal-card input {
-      width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid #475569;
-      background: var(--bg); color: var(--text);
+    .chat-row input[type="text"] {
+      flex: 1;
+      padding: 10px 12px;
+      border: 1px solid #475569;
+      border-radius: 10px;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 14px;
+      outline: none;
+      min-width: 0;
     }
-    .btn-row { display: flex; gap: 8px; margin-top: 8px; }
-    .btn-row button { flex: 1; padding: 10px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; }
+    .send-btn {
+      padding: 10px 14px;
+      background: #10b981;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
+  <!-- AUTO UPDATE BANNER -->
+  <div id="updateBanner" class="hidden">
+    <span id="updateText">Naya update available hai!</span>
+    <button id="updateNowBtn" type="button">Update</button>
+  </div>
 
-  <!-- 1. CALCULATOR DISGUISE SCREEN -->
-  <div id="calc-screen" class="screen active">
-    <div id="calc-display">0</div>
-    <div class="calc-grid">
-      <button class="calc-btn op" onclick="calcInput('C')">C</button>
-      <button class="calc-btn op" onclick="calcInput('(')">(</button>
-      <button class="calc-btn op" onclick="calcInput(')')">)</button>
-      <button class="calc-btn op" onclick="calcInput('/')">÷</button>
+  <div class="app-box">
+    <!-- 1. CALCULATOR VIEW -->
+    <div id="calcView">
+      <div class="calc-brand">
+        <span>DESMOS</span>
+        <span id="appVerLabel">v2.1</span>
+      </div>
+      <div id="calcHistory" class="calc-history"></div>
+      <input id="calcDisplay" class="display" type="text" value="0" readonly />
+      <div class="grid">
+        <button class="key fn" type="button" data-val="C">AC</button>
+        <button class="key fn" type="button" data-val="DEL">⌫</button>
+        <button class="key fn" type="button" data-val="%">%</button>
+        <button class="key op" type="button" data-val="/">÷</button>
 
-      <button class="calc-btn" onclick="calcInput('7')">7</button>
-      <button class="calc-btn" onclick="calcInput('8')">8</button>
-      <button class="calc-btn" onclick="calcInput('9')">9</button>
-      <button class="calc-btn op" onclick="calcInput('*')">×</button>
+        <button class="key" type="button" data-val="7" data-digit="7">7</button>
+        <button class="key" type="button" data-val="8" data-digit="8">8</button>
+        <button class="key" type="button" data-val="9" data-digit="9">9</button>
+        <button class="key op" type="button" data-val="*">×</button>
 
-      <button class="calc-btn" onclick="calcInput('4')">4</button>
-      <button class="calc-btn" onclick="calcInput('5')">5</button>
-      <button class="calc-btn" onclick="calcInput('6')">6</button>
-      <button class="calc-btn op" onclick="calcInput('-')">−</button>
+        <button class="key" type="button" data-val="4" data-digit="4">4</button>
+        <button class="key" type="button" data-val="5" data-digit="5">5</button>
+        <button class="key" type="button" data-val="6" data-digit="6">6</button>
+        <button class="key op" type="button" data-val="-">−</button>
 
-      <button class="calc-btn" onclick="calcInput('1')">1</button>
-      <button class="calc-btn" onclick="calcInput('2')">2</button>
-      <button class="calc-btn" onclick="calcInput('3')">3</button>
-      <button class="calc-btn op" onclick="calcInput('+')">+</button>
+        <button class="key" type="button" data-val="1" data-digit="1">1</button>
+        <button class="key" type="button" data-val="2" data-digit="2">2</button>
+        <button class="key" type="button" data-val="3" data-digit="3">3</button>
+        <button class="key op" type="button" data-val="+">+</button>
 
-      <button class="calc-btn" onclick="calcInput('0')">0</button>
-      <button class="calc-btn" onclick="calcInput('.')">.</button>
-      <button class="calc-btn op" onclick="calcInput('DEL')">⌫</button>
-      <button class="calc-btn eq" onclick="calcEval()">=<span id="stealth-dot" class="stealth-dot"></span></button>
+        <button class="key" type="button" data-val="00">00</button>
+        <button class="key" type="button" data-val="0" data-digit="0">0</button>
+        <button class="key" type="button" data-val=".">.</button>
+        <button class="key eq" type="button" data-val="=">=</button>
+      </div>
     </div>
-  </div>
 
-  <!-- 2. WELCOME TO DESMOS SCREEN -->
-  <div id="welcome-screen" class="screen">
-    <div class="logo-badge">D</div>
-    <h1 style="margin:0;">Welcome to DESMOS</h1>
-    <p style="margin:0; color:var(--accent); letter-spacing:1px; font-weight:600;">Private. Connect. Secure.</p>
-  </div>
+    <!-- 2. ROOM MANAGER & SETTINGS BOX -->
+    <div id="authBox" class="hidden no-scrollbar">
+      <h3>DESMOS Rooms & Settings</h3>
+      <p>Har room ke liye alag Calculator number notification (0–9) chunein.</p>
 
-  <!-- 3. SECURE CHAT SCREEN -->
-  <div id="chat-screen" class="screen">
-    <div id="chat-header">
-      <div>
-        <div class="title">
-          <span id="conn-dot" title="Connection Status"></span>
-          DESMOS <span id="hdr-room" style="color:var(--accent); font-size:0.85rem;"></span>
+      <div class="section-card">
+        <div class="section-title">Saved Rooms & Stealth Alert Key</div>
+        <div id="savedRoomsList" class="saved-rooms"></div>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title">Create / Join Room</div>
+        <div class="field-group">
+          <label for="inputName">Aapka Naam</label>
+          <input id="inputName" type="text" placeholder="e.g. Amar" maxlength="20" />
         </div>
-        <div class="sub">You: <span id="hdr-name"></span> • ID: <span id="hdr-id"></span></div>
+        <div class="field-group">
+          <label for="inputRoom">Room Code (Naya ya existing)</label>
+          <input id="inputRoom" type="text" placeholder="e.g. 2233 ya vishaal" maxlength="24" />
+        </div>
+        <div class="field-group">
+          <label for="inputPass">Room Password (Encryption Key)</label>
+          <input id="inputPass" type="password" placeholder="Secret password daalein" />
+        </div>
+        <div class="auth-actions">
+          <button id="authCancelBtn" class="btn-cancel" type="button">Cancel</button>
+          <button id="authJoinBtn" class="btn-primary" type="button">Save & Join</button>
+        </div>
       </div>
-      <div class="hdr-actions">
-        <button class="icon-btn" onclick="startAudioCall()" title="Voice Call">📞</button>
-        <button class="icon-btn" onclick="openSettings()" title="Settings">⚙️</button>
-        <button class="icon-btn danger" onclick="lockApp()" title="Lock">🔒</button>
+
+      <div class="section-card">
+        <div class="section-title">Calculator Access Code Change</div>
+        <div class="field-group">
+          <label for="inputUnlockCode">Naya Secret Code (Sirf numbers)</label>
+          <div class="inline-row">
+            <input id="inputUnlockCode" type="tel" placeholder="e.g. 778899" maxlength="12" />
+            <button id="saveUnlockBtn" class="btn-small" type="button">Save Code</button>
+          </div>
+          <div id="unlockNote" class="note-msg"></div>
+        </div>
       </div>
     </div>
 
-    <div id="alert-bar">
-      <span id="alert-text"></span>
-      <div style="display:flex; gap:6px;">
-        <button class="icon-btn" onclick="allowDevice()">Allow</button>
-        <button class="icon-btn danger" onclick="blockAlertDevice()">Block</button>
+    <!-- 3. CHAT VIEW -->
+    <div id="chatView" class="hidden">
+      <div class="chat-header">
+        <div class="header-left">
+          <div id="statusDot" class="dot"></div>
+          <div class="room-info">
+            <strong id="roomLabel">Room</strong>
+            <span id="chatStatus">Connecting...</span>
+          </div>
+        </div>
+        <div class="header-btns">
+          <button id="callBtn" class="call-btn" type="button" title="Voice Call (Only when peer is online)" disabled>📞</button>
+          <button id="settingsBtn" class="icon-action" type="button" title="Rooms & Settings">⚙️</button>
+          <button id="exitBtn" class="exit-btn" type="button" title="Lock & Exit">🔒</button>
+        </div>
       </div>
-    </div>
 
-    <div id="messages"></div>
+      <!-- Call Status / Incoming Call Bar -->
+      <div id="callBar" class="hidden">
+        <span id="callBarText">Calling...</span>
+        <div class="call-bar-btns">
+          <button id="acceptCallBtn" class="btn-accept hidden" type="button">Accept</button>
+          <button id="hangupCallBtn" class="btn-hangup" type="button">End</button>
+        </div>
+      </div>
+      <audio id="remoteAudio" autoplay playsinline></audio>
 
-    <div id="emoji-bar">
-      <span onclick="addEmoji('😊')">😊</span>
-      <span onclick="addEmoji('👍')">👍</span>
-      <span onclick="addEmoji('❤️')">❤️</span>
-      <span onclick="addEmoji('😂')">😂</span>
-      <span onclick="addEmoji('🔥')">🔥</span>
-      <span onclick="addEmoji('🙏')">🙏</span>
-      <span onclick="addEmoji('👌')">👌</span>
-      <span onclick="addEmoji('😎')">😎</span>
-      <span onclick="addEmoji('🎉')">🎉</span>
-      <span onclick="addEmoji('✅')">✅</span>
-    </div>
+      <div id="chatLog" class="log no-scrollbar"></div>
 
-    <div id="composer">
-      <input type="file" id="file-input" style="display:none" accept="image/*,audio/*,video/*,.pdf,.doc,.docx,.txt" onchange="sendFile(this)" />
-      <button class="icon-btn" onclick="document.getElementById('file-input').click()" title="Attach up to 15MB">📎</button>
-      <button class="icon-btn" onclick="toggleEmoji()" title="Emoji">😊</button>
-      <input type="text" id="msg-input" placeholder="Message..." onkeydown="if(event.key==='Enter') sendText()" />
-      <button class="icon-btn" style="background:var(--accent); color:#0f172a; font-weight:700;" onclick="sendText()">Send</button>
-    </div>
-  </div>
+      <div id="emojiBar" class="emoji-bar no-scrollbar">
+        <span onclick="addEmoji('😊')">😊</span>
+        <span onclick="addEmoji('👍')">👍</span>
+        <span onclick="addEmoji('❤️')">❤️</span>
+        <span onclick="addEmoji('😂')">😂</span>
+        <span onclick="addEmoji('🔥')">🔥</span>
+        <span onclick="addEmoji('🙏')">🙏</span>
+        <span onclick="addEmoji('👌')">👌</span>
+        <span onclick="addEmoji('✅')">✅</span>
+      </div>
 
-  <!-- SETTINGS MODAL -->
-  <div id="settings-modal">
-    <div class="modal-card">
-      <h3 style="margin:0 0 4px 0;">DESMOS Settings</h3>
-      <label>Display Name (Visible to others)</label>
-      <input id="set-name" type="text" placeholder="e.g. User1" />
-      <label>Secret Activation Code (Calculator)</label>
-      <input id="set-code" type="text" placeholder="Default: 1234" />
-      <label>Chat Room Code (Must be same on both phones)</label>
-      <input id="set-room" type="text" placeholder="e.g. room-786" />
-      <label>Master Alert Channel (Optional)</label>
-      <input id="set-master" type="text" placeholder="e.g. my-secret-alert-ch" />
-      <label>Blocked Device IDs</label>
-      <input id="set-blocked" type="text" readonly />
-      <div class="btn-row">
-        <button style="background:var(--btn); color:var(--text);" onclick="closeSettings()">Cancel</button>
-        <button style="background:var(--accent); color:#0f172a;" onclick="saveSettings()">Save</button>
+      <div class="chat-row">
+        <input id="fileInput" type="file" accept="image/*,.pdf,.txt,.doc,.docx" class="hidden" />
+        <button id="attachBtn" class="icon-action" type="button" title="Attach photo or file">📎</button>
+        <button class="icon-action" type="button" onclick="toggleEmoji()" title="Emoji">😊</button>
+        <input id="chatInput" type="text" placeholder="Message..." />
+        <button id="sendChatBtn" class="send-btn" type="button">Send</button>
       </div>
     </div>
   </div>
 
   <script>
-    // --- CONFIG & STATE ---
-    const MAX_FILE_BYTES = 15 * 1024 * 1024;
-    let calcExpr = "";
-    let pollTimer = null;
-    let lastPollTime = Math.floor(Date.now() / 1000) - 3600; // last 1 hour history
-    let pendingAlertDevice = null;
-    let seenMsgIds = new Set();
+    const APP_VERSION = "2.1";
+    const DEFAULT_UNLOCK_CODES = ["112233", "998877", "12345"];
+    const MQTT_BROKER = "wss://broker.emqx.io:8084/mqtt";
+    const TOPIC_PREFIX = "amartomar/desmos/v2/room/";
 
-    let cfg = JSON.parse(localStorage.getItem("desmos_cfg") || "null") || {
-      name: "User-" + Math.floor(100 + Math.random() * 900),
-      code: "1234",
-      room: "desmos-demo-101",
-      master: "",
-      deviceId: "DEV-" + Math.random().toString(36).slice(2, 10).toUpperCase(),
-      allowed: [],
-      blocked: []
-    };
-
-    function persistCfg() {
-      localStorage.setItem("desmos_cfg", JSON.stringify(cfg));
-      document.getElementById("hdr-name").textContent = cfg.name;
-      document.getElementById("hdr-room").textContent = "#" + cfg.room;
-      document.getElementById("hdr-id").textContent = cfg.deviceId.slice(-6);
+    // --- Auto Update Check via version.json (no cache clear needed for users) ---
+    async function checkForUpdate() {
+      try {
+        const res = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && data.version && data.version !== APP_VERSION) {
+          document.getElementById("updateText").textContent = "Naya update v" + data.version + " aa gaya hai!";
+          document.getElementById("updateBanner").classList.remove("hidden");
+          document.getElementById("updateNowBtn").onclick = () => {
+            const url = new URL(window.location.href);
+            url.searchParams.set("v", data.version + "_" + Date.now());
+            window.location.replace(url.toString());
+          };
+        }
+      } catch (e) {}
     }
 
-    function setConnStatus(state) {
-      const dot = document.getElementById("conn-dot");
-      dot.className = state === "ok" ? "ok" : (state === "err" ? "err" : "");
+    // --- Storage Helpers ---
+    function getActiveUnlockCodes() {
+      const custom = localStorage.getItem("desmos_custom_unlock");
+      if (custom && custom.trim()) return new Set([custom.trim()]);
+      return new Set(DEFAULT_UNLOCK_CODES);
     }
 
-    // --- PRIVACY BLUR ---
-    window.addEventListener("blur", () => document.body.classList.add("privacy-blur"));
-    window.addEventListener("focus", () => document.body.classList.remove("privacy-blur"));
-    document.addEventListener("visibilitychange", () => {
-      document.body.classList.toggle("privacy-blur", document.hidden);
-    });
-
-    // --- CALCULATOR LOGIC ---
-    function calcInput(v) {
-      const disp = document.getElementById("calc-display");
-      if (v === "C") calcExpr = "";
-      else if (v === "DEL") calcExpr = calcExpr.slice(0, -1);
-      else calcExpr += v;
-      disp.textContent = calcExpr || "0";
+    function getSavedRooms() {
+      try {
+        const list = JSON.parse(localStorage.getItem("desmos_saved_rooms") || "[]");
+        return Array.isArray(list) ? list : [];
+      } catch (e) { return []; }
     }
 
-    function calcEval() {
-      const disp = document.getElementById("calc-display");
-      if (calcExpr === cfg.code) {
-        calcExpr = "";
-        disp.textContent = "0";
-        unlockDesmos();
+    function saveRoomToList(code) {
+      const clean = code.trim();
+      if (!clean) return;
+      let list = getSavedRooms().filter(r => r !== clean);
+      list.unshift(clean);
+      if (list.length > 10) list = list.slice(0, 10);
+      localStorage.setItem("desmos_saved_rooms", JSON.stringify(list));
+      startBackgroundWatcher();
+    }
+
+    function removeRoomFromList(code) {
+      const list = getSavedRooms().filter(r => r !== code);
+      localStorage.setItem("desmos_saved_rooms", JSON.stringify(list));
+      const map = getNotifyMap();
+      delete map[code];
+      localStorage.setItem("desmos_notify_map", JSON.stringify(map));
+      renderSavedRooms();
+      refreshCalcNotifications();
+    }
+
+    // Map: { "2233": "1", "priya": "2" }
+    function getNotifyMap() {
+      try {
+        return JSON.parse(localStorage.getItem("desmos_notify_map") || "{}");
+      } catch (e) { return {}; }
+    }
+
+    function setRoomNotifyDigit(roomCode, digit) {
+      const map = getNotifyMap();
+      if (digit === "") delete map[roomCode];
+      else map[roomCode] = digit;
+      localStorage.setItem("desmos_notify_map", JSON.stringify(map));
+      refreshCalcNotifications();
+    }
+
+    function getUnreadRooms() {
+      try {
+        return new Set(JSON.parse(localStorage.getItem("desmos_unread_rooms") || "[]"));
+      } catch (e) { return new Set(); }
+    }
+
+    function markRoomUnread(roomCode) {
+      const set = getUnreadRooms();
+      set.add(roomCode);
+      localStorage.setItem("desmos_unread_rooms", JSON.stringify([...set]));
+      refreshCalcNotifications();
+    }
+
+    function clearRoomUnread(roomCode) {
+      const set = getUnreadRooms();
+      set.delete(roomCode);
+      localStorage.setItem("desmos_unread_rooms", JSON.stringify([...set]));
+      refreshCalcNotifications();
+    }
+
+    function refreshCalcNotifications() {
+      document.querySelectorAll("button.key[data-digit]").forEach(btn => {
+        btn.classList.remove("notify-active");
+      });
+      const map = getNotifyMap();
+      const unread = getUnreadRooms();
+      unread.forEach(roomCode => {
+        const digit = map[roomCode];
+        if (digit !== undefined && digit !== "") {
+          const btn = document.querySelector(`button.key[data-digit="${digit}"]`);
+          if (btn) btn.classList.add("notify-active");
+        }
+      });
+    }
+
+    // --- DOM Refs ---
+    const calcView = document.getElementById("calcView");
+    const authBox = document.getElementById("authBox");
+    const chatView = document.getElementById("chatView");
+    const display = document.getElementById("calcDisplay");
+    const calcHistory = document.getElementById("calcHistory");
+    const statusDot = document.getElementById("statusDot");
+    const roomLabel = document.getElementById("roomLabel");
+    const chatStatus = document.getElementById("chatStatus");
+    const chatLog = document.getElementById("chatLog");
+    const chatInput = document.getElementById("chatInput");
+    const emojiBar = document.getElementById("emojiBar");
+    const fileInput = document.getElementById("fileInput");
+    const savedRoomsList = document.getElementById("savedRoomsList");
+    const callBtn = document.getElementById("callBtn");
+    const callBar = document.getElementById("callBar");
+    const callBarText = document.getElementById("callBarText");
+    const acceptCallBtn = document.getElementById("acceptCallBtn");
+    const hangupCallBtn = document.getElementById("hangupCallBtn");
+    const remoteAudio = document.getElementById("remoteAudio");
+
+    const inputName = document.getElementById("inputName");
+    const inputRoom = document.getElementById("inputRoom");
+    const inputPass = document.getElementById("inputPass");
+    const inputUnlockCode = document.getElementById("inputUnlockCode");
+    const unlockNote = document.getElementById("unlockNote");
+
+    const MY_ID = localStorage.getItem("desmos_uid") || ("U" + Math.random().toString(36).slice(2, 7).toUpperCase());
+    localStorage.setItem("desmos_uid", MY_ID);
+
+    let expr = "";
+    let activeRoomCode = null;
+    let activeTopic = null;
+    let activePass = "";
+    let myName = localStorage.getItem("desmos_name") || ("User-" + MY_ID.slice(-3));
+    let mqttClient = null;
+    let bgClient = null;
+    const seenIds = new Set();
+
+    // Presence tracking (for enabling Call only when peer is online)
+    const activePeers = new Map(); // senderId -> lastSeenTimestamp
+    let presenceTimer = null;
+
+    // WebRTC Call state
+    let pc = null;
+    let localStream = null;
+    let pendingOffer = null;
+    let callPeerId = null;
+
+    function renderSavedRooms() {
+      const rooms = getSavedRooms();
+      const map = getNotifyMap();
+      savedRoomsList.innerHTML = "";
+      if (rooms.length === 0) {
+        const empty = document.createElement("span");
+        empty.style.fontSize = "11px";
+        empty.style.color = "#64748b";
+        empty.textContent = "Abhi koi saved room nahi hai. Neeche naya banayein.";
+        savedRoomsList.appendChild(empty);
         return;
       }
-      try {
-        const res = Function('"use strict";return (' + calcExpr + ')')();
-        calcExpr = String(res);
-        disp.textContent = calcExpr;
-      } catch {
-        disp.textContent = "Error";
-        calcExpr = "";
+      rooms.forEach((code) => {
+        const row = document.createElement("div");
+        row.className = "room-row";
+
+        const left = document.createElement("div");
+        left.className = "room-row-left";
+        const label = document.createElement("span");
+        label.textContent = "#" + code;
+        left.onclick = () => {
+          inputRoom.value = code;
+          inputPass.focus();
+        };
+        left.appendChild(label);
+
+        const sel = document.createElement("select");
+        sel.title = "Calculator notification button";
+        const noneOpt = document.createElement("option");
+        noneOpt.value = "";
+        noneOpt.textContent = "No key";
+        sel.appendChild(noneOpt);
+        for (let d = 0; d <= 9; d++) {
+          const opt = document.createElement("option");
+          opt.value = String(d);
+          opt.textContent = "Key " + d;
+          if (map[code] === String(d)) opt.selected = true;
+          sel.appendChild(opt);
+        }
+        sel.onchange = () => setRoomNotifyDigit(code, sel.value);
+
+        const del = document.createElement("span");
+        del.className = "del-x";
+        del.textContent = "×";
+        del.title = "Remove";
+        del.onclick = () => removeRoomFromList(code);
+
+        row.appendChild(left);
+        row.appendChild(sel);
+        row.appendChild(del);
+        savedRoomsList.appendChild(row);
+      });
+    }
+
+    // --- Background Watcher for Calculator Stealth Notifications ---
+    function startBackgroundWatcher() {
+      const rooms = getSavedRooms();
+      if (rooms.length === 0) return;
+      if (bgClient) {
+        bgClient.end(true);
+        bgClient = null;
       }
+      if (typeof mqtt === "undefined") return;
+
+      bgClient = mqtt.connect(MQTT_BROKER, {
+        clientId: "desmos_bg_" + MY_ID + "_" + Math.random().toString(16).slice(2, 6),
+        clean: true,
+        connectTimeout: 8000,
+        reconnectPeriod: 4000
+      });
+
+      bgClient.on("connect", () => {
+        rooms.forEach(r => bgClient.subscribe(TOPIC_PREFIX + r));
+      });
+
+      bgClient.on("message", (topic, message) => {
+        if (!topic.startsWith(TOPIC_PREFIX)) return;
+        const roomCode = topic.slice(TOPIC_PREFIX.length);
+        // Ignore if user is currently inside that exact room
+        if (activeRoomCode === roomCode && !chatView.classList.contains("hidden")) return;
+        try {
+          const payload = JSON.parse(message.toString());
+          if (payload.sender === MY_ID) return;
+          if (payload.type === "presence") return;
+          markRoomUnread(roomCode);
+        } catch (e) {}
+      });
     }
 
-    function showScreen(id) {
-      document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
-      document.getElementById(id).classList.add("active");
-    }
-
-    function unlockDesmos() {
-      document.getElementById("stealth-dot").classList.remove("show");
-      document.title = "DESMOS";
-      showScreen("welcome-screen");
-      setTimeout(() => {
-        showScreen("chat-screen");
-        sendMasterAlert("Device opened DESMOS");
-        startReliableSync();
-      }, 1200);
-    }
-
-    function lockApp() {
-      document.title = "Calculator";
-      showScreen("calc-screen");
-    }
-
-    // --- EMOJI HELPERS ---
-    function toggleEmoji() {
-      document.getElementById("emoji-bar").classList.toggle("show");
-    }
-    function addEmoji(e) {
-      const inp = document.getElementById("msg-input");
-      inp.value += e;
-      inp.focus();
-    }
-
-    // --- AES-256-GCM ENCRYPTION ---
-    async function deriveKey(secret) {
+    // --- AES-256-GCM Encryption ---
+    async function deriveKey(password, roomCode) {
       const enc = new TextEncoder();
-      const baseKey = await crypto.subtle.importKey("raw", enc.encode(secret.trim().toLowerCase()), "PBKDF2", false, ["deriveKey"]);
+      const baseKey = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
       return crypto.subtle.deriveKey(
-        { name: "PBKDF2", salt: enc.encode("DESMOS-SALT-V1"), iterations: 50000, hash: "SHA-256" },
+        { name: "PBKDF2", salt: enc.encode("desmos-salt-" + roomCode), iterations: 100000, hash: "SHA-256" },
         baseKey,
         { name: "AES-GCM", length: 256 },
         false,
@@ -356,295 +855,528 @@
       );
     }
 
-    async function encryptPayload(obj) {
-      const key = await deriveKey(cfg.room);
+    function arrayBufferToBase64(buffer) {
+      const bytes = new Uint8Array(buffer);
+      let binary = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      return btoa(binary);
+    }
+
+    async function encryptText(plainText, password, roomCode) {
+      const enc = new TextEncoder();
+      const key = await deriveKey(password, roomCode);
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const data = new TextEncoder().encode(JSON.stringify(obj));
-      const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
+      const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(plainText));
       const combined = new Uint8Array(iv.length + cipher.byteLength);
       combined.set(iv, 0);
       combined.set(new Uint8Array(cipher), iv.length);
-      return btoa(String.fromCharCode(...combined));
+      return arrayBufferToBase64(combined.buffer);
     }
 
-    async function decryptPayload(b64) {
-      const key = await deriveKey(cfg.room);
-      const raw = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-      const iv = raw.slice(0, 12);
-      const cipher = raw.slice(12);
-      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, cipher);
-      return JSON.parse(new TextDecoder().decode(plain));
-    }
-
-    // --- RELIABLE POLLING (Works everywhere without SSE drops) ---
-    function getTopic() {
-      return "desmos_" + cfg.room.trim().toLowerCase().replace(/[^a-zA-Z0-9_-]/g, "_");
-    }
-
-    function sendMasterAlert(note) {
-      if (!cfg.master) return;
-      fetch("https://ntfy.sh/" + encodeURIComponent(cfg.master), {
-        method: "POST",
-        body: `[DESMOS ALERT] ${note} | User: ${cfg.name} | ID: ${cfg.deviceId} | Room: ${cfg.room}`
-      }).catch(() => {});
-    }
-
-    function startReliableSync() {
-      if (pollTimer) clearInterval(pollTimer);
-      persistCfg();
-      pollMessages();
-      pollTimer = setInterval(pollMessages, 2500);
-    }
-
-    async function pollMessages() {
-      const url = `https://ntfy.sh/${getTopic()}/json?poll=1&since=${lastPollTime}`;
+    async function decryptText(base64Str, password, roomCode) {
       try {
-        const res = await fetch(url, { cache: "no-store" });
-        if (!res.ok) {
-          setConnStatus("err");
-          return;
+        const key = await deriveKey(password, roomCode);
+        const binary = atob(base64Str);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const iv = bytes.slice(0, 12);
+        const data = bytes.slice(12);
+        const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, data);
+        return new TextDecoder().decode(plainBuf);
+      } catch (e) { return null; }
+    }
+
+    // --- UI Helpers ---
+    function updateDisplay() { display.value = expr === "" ? "0" : expr; }
+
+    function showSystemMessage(text) {
+      const div = document.createElement("div");
+      div.className = "sys-msg";
+      div.textContent = text;
+      chatLog.appendChild(div);
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
+
+    function appendMessageObj(obj, senderName, isMe = false) {
+      const wrap = document.createElement("div");
+      wrap.className = "msg-wrap" + (isMe ? " me" : "");
+      const meta = document.createElement("div");
+      meta.className = "msg-meta";
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      meta.textContent = (isMe ? "You" : senderName) + " • " + time;
+      const bubble = document.createElement("div");
+      bubble.className = "msg";
+
+      if (obj.kind === "file") {
+        if (obj.mime && obj.mime.startsWith("image/")) {
+          const img = document.createElement("img");
+          img.className = "chat-img";
+          img.src = obj.dataUrl;
+          img.alt = obj.fileName || "image";
+          img.onclick = () => {
+            const w = window.open("");
+            w.document.write('<img src="' + obj.dataUrl + '" style="max-width:100%;">');
+          };
+          bubble.appendChild(img);
+        } else {
+          const a = document.createElement("a");
+          a.className = "file-card";
+          a.href = obj.dataUrl;
+          a.download = obj.fileName || "attachment";
+          a.textContent = "📄 " + (obj.fileName || "Download file");
+          bubble.appendChild(a);
         }
-        setConnStatus("ok");
-        const text = await res.text();
-        if (!text.trim()) return;
+      } else {
+        bubble.textContent = obj.text || "";
+      }
 
-        const lines = text.trim().split("\n");
-        for (const line of lines) {
-          try {
-            const envelope = JSON.parse(line);
-            if (envelope.event !== "message") continue;
-            if (envelope.time && envelope.time > lastPollTime) {
-              lastPollTime = envelope.time;
-            }
-            if (seenMsgIds.has(envelope.id)) continue;
-            seenMsgIds.add(envelope.id);
+      wrap.appendChild(meta);
+      wrap.appendChild(bubble);
+      chatLog.appendChild(wrap);
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
 
-            // Remote block command
-            if (envelope.message && envelope.message.startsWith("BLOCK:")) {
-              const targetId = envelope.message.replace("BLOCK:", "").trim();
-              if (targetId === cfg.deviceId) {
-                localStorage.clear();
-                alert("This device has been blocked by the room owner.");
-                location.reload();
-              }
-              continue;
-            }
+    function toggleEmoji() { emojiBar.classList.toggle("show"); }
+    function addEmoji(e) { chatInput.value += e; chatInput.focus(); }
 
-            // File attachment
-            if (envelope.attachment) {
-              appendFileMsg(envelope.title || "User", envelope.attachment, false);
-              notifyIfHidden();
-              continue;
-            }
+    function openAuthBox(prefillRoom = "") {
+      endCall(false);
+      calcView.classList.add("hidden");
+      chatView.classList.add("hidden");
+      authBox.classList.remove("hidden");
+      inputName.value = myName;
+      inputRoom.value = prefillRoom || localStorage.getItem("desmos_last_room") || "";
+      inputPass.value = "";
+      inputUnlockCode.value = localStorage.getItem("desmos_custom_unlock") || "";
+      unlockNote.textContent = "";
+      renderSavedRooms();
+      inputPass.focus();
+    }
 
-            // Encrypted message
-            const payload = await decryptPayload(envelope.message);
-            if (seenMsgIds.has(payload.id)) continue;
-            seenMsgIds.add(payload.id);
+    function backToCalculator() {
+      endCall(false);
+      if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
+      if (mqttClient) { mqttClient.end(true); mqttClient = null; }
+      activeTopic = null;
+      activeRoomCode = null;
+      activePass = "";
+      activePeers.clear();
+      chatLog.innerHTML = "";
+      chatInput.value = "";
+      fileInput.value = "";
+      emojiBar.classList.remove("show");
+      authBox.classList.add("hidden");
+      chatView.classList.add("hidden");
+      calcView.classList.remove("hidden");
+      expr = "";
+      calcHistory.textContent = "";
+      updateDisplay();
+      refreshCalcNotifications();
+    }
 
-            if (cfg.blocked.includes(payload.senderId)) continue;
-
-            if (payload.senderId !== cfg.deviceId && !cfg.allowed.includes(payload.senderId)) {
-              pendingAlertDevice = payload.senderId;
-              document.getElementById("alert-text").textContent =
-                `Unknown device: ${payload.name} (${payload.senderId.slice(-6)})`;
-              document.getElementById("alert-bar").classList.add("show");
-            }
-
-            if (payload.type === "call") {
-              appendSys(`📞 ${payload.name} started a voice call`);
-            } else {
-              appendMsg(payload.name, payload.text, payload.senderId === cfg.deviceId, payload.senderId);
-            }
-
-            if (payload.senderId !== cfg.deviceId) notifyIfHidden();
-          } catch (e) {
-            // Skip non-DESMOS or undecryptable lines
-          }
+    // --- Presence & Call Availability ---
+    function updatePresenceUI() {
+      const now = Date.now();
+      for (const [id, ts] of activePeers.entries()) {
+        if (now - ts > 12000) activePeers.delete(id);
+      }
+      const peerCount = activePeers.size;
+      if (peerCount > 0) {
+        callBtn.disabled = false;
+        chatStatus.textContent = `Encrypted • ${peerCount + 1} online`;
+      } else {
+        callBtn.disabled = true;
+        if (mqttClient && mqttClient.connected) {
+          chatStatus.textContent = "Encrypted • Waiting for peer";
         }
-      } catch (err) {
-        setConnStatus("err");
       }
     }
 
-    function notifyIfHidden() {
-      if (!document.getElementById("chat-screen").classList.contains("active")) {
-        document.getElementById("stealth-dot").classList.add("show");
-      }
+    function sendPresencePing() {
+      if (!activeTopic || !mqttClient || !mqttClient.connected) return;
+      mqttClient.publish(activeTopic, JSON.stringify({
+        type: "presence",
+        sender: MY_ID,
+        name: myName
+      }), { qos: 0 });
+      updatePresenceUI();
     }
 
-    async function sendText() {
-      const input = document.getElementById("msg-input");
-      const text = input.value.trim();
-      if (!text) return;
-      input.value = "";
-      document.getElementById("emoji-bar").classList.remove("show");
+    // --- WebRTC Voice Call Logic ---
+    function sendSignal(sigType, data) {
+      if (!activeTopic || !mqttClient || !mqttClient.connected) return;
+      mqttClient.publish(activeTopic, JSON.stringify({
+        type: "call-signal",
+        sigType,
+        sender: MY_ID,
+        name: myName,
+        data
+      }), { qos: 0 });
+    }
 
-      const payload = {
-        id: Date.now() + "-" + Math.random().toString(36).slice(2, 6),
-        type: "text",
-        senderId: cfg.deviceId,
-        name: cfg.name,
-        text
+    function createPeerConnection() {
+      const peer = new RTCPeerConnection({
+        iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+      });
+      peer.onicecandidate = (e) => {
+        if (e.candidate) sendSignal("ice", e.candidate);
       };
-      seenMsgIds.add(payload.id);
-      appendMsg(cfg.name, text, true, cfg.deviceId);
-
-      try {
-        const encrypted = await encryptPayload(payload);
-        const res = await fetch(`https://ntfy.sh/${getTopic()}`, {
-          method: "POST",
-          body: encrypted
-        });
-        setConnStatus(res.ok ? "ok" : "err");
-        if (!res.ok) appendSys("Send failed (server error).");
-      } catch (e) {
-        setConnStatus("err");
-        appendSys("Send failed (network error).");
-      }
+      peer.ontrack = (e) => {
+        remoteAudio.srcObject = e.streams[0];
+      };
+      return peer;
     }
 
-    async function sendFile(fileInput) {
-      const file = fileInput.files[0];
-      if (!file) return;
-      if (file.size > MAX_FILE_BYTES) {
-        alert("File size 15 MB se zyada nahi ho sakta.");
-        fileInput.value = "";
+    async function startCall() {
+      if (activePeers.size === 0) return;
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err) {
+        showSystemMessage("Microphone permission nahi mili.");
         return;
       }
-      appendSys(`Uploading ${file.name}...`);
+      callBarText.textContent = "Calling...";
+      acceptCallBtn.classList.add("hidden");
+      callBar.classList.remove("hidden");
+      pc = createPeerConnection();
+      localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      sendSignal("offer", offer);
+    }
+
+    async function acceptIncomingCall() {
+      if (!pendingOffer) return;
       try {
-        const res = await fetch(`https://ntfy.sh/${getTopic()}`, {
-          method: "PUT",
-          body: file,
-          headers: {
-            "Filename": file.name,
-            "Title": cfg.name
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err) {
+        showSystemMessage("Microphone permission nahi mili.");
+        endCall(true);
+        return;
+      }
+      acceptCallBtn.classList.add("hidden");
+      callBarText.textContent = "Voice call connected";
+      pc = createPeerConnection();
+      localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+      await pc.setRemoteDescription(new RTCSessionDescription(pendingOffer));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      sendSignal("answer", answer);
+      pendingOffer = null;
+    }
+
+    function endCall(notifyPeer = true) {
+      if (notifyPeer && (pc || pendingOffer)) sendSignal("hangup", null);
+      if (pc) { pc.close(); pc = null; }
+      if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+        localStream = null;
+      }
+      remoteAudio.srcObject = null;
+      pendingOffer = null;
+      callPeerId = null;
+      callBar.classList.add("hidden");
+      acceptCallBtn.classList.add("hidden");
+    }
+
+    async function handleCallSignal(payload) {
+      if (payload.sigType === "offer") {
+        pendingOffer = payload.data;
+        callPeerId = payload.sender;
+        callBarText.textContent = "Incoming call: " + (payload.name || "Friend");
+        acceptCallBtn.classList.remove("hidden");
+        callBar.classList.remove("hidden");
+      } else if (payload.sigType === "answer" && pc) {
+        await pc.setRemoteDescription(new RTCSessionDescription(payload.data));
+        callBarText.textContent = "Voice call connected";
+      } else if (payload.sigType === "ice" && pc && payload.data) {
+        try { await pc.addIceCandidate(new RTCIceCandidate(payload.data)); } catch (e) {}
+      } else if (payload.sigType === "hangup") {
+        endCall(false);
+        showSystemMessage("Call ended.");
+      }
+    }
+
+    // --- Connect to Room ---
+    function connectToRoom(roomCode, password) {
+      if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
+      if (mqttClient) { mqttClient.end(true); mqttClient = null; }
+      endCall(false);
+
+      activeRoomCode = roomCode;
+      activeTopic = TOPIC_PREFIX + roomCode;
+      activePass = password;
+      clearRoomUnread(roomCode);
+
+      authBox.classList.add("hidden");
+      calcView.classList.add("hidden");
+      chatView.classList.remove("hidden");
+
+      roomLabel.textContent = "DESMOS #" + roomCode;
+      chatStatus.textContent = "Connecting...";
+      statusDot.classList.remove("online");
+      callBtn.disabled = true;
+      activePeers.clear();
+      chatLog.innerHTML = "";
+      seenIds.clear();
+
+      if (typeof mqtt === "undefined") {
+        chatStatus.textContent = "MQTT load error";
+        showSystemMessage("Internet connection check karein.");
+        return;
+      }
+
+      mqttClient = mqtt.connect(MQTT_BROKER, {
+        clientId: "desmos_" + MY_ID + "_" + Math.random().toString(16).slice(2, 6),
+        clean: true,
+        connectTimeout: 8000,
+        reconnectPeriod: 2000
+      });
+
+      mqttClient.on("connect", () => {
+        mqttClient.subscribe(activeTopic, (err) => {
+          if (!err) {
+            statusDot.classList.add("online");
+            chatStatus.textContent = "Encrypted • Waiting for peer";
+            showSystemMessage("🔒 Room #" + roomCode + " joined (AES-256)");
+            sendPresencePing();
+            if (presenceTimer) clearInterval(presenceTimer);
+            presenceTimer = setInterval(sendPresencePing, 4000);
+          } else {
+            chatStatus.textContent = "Subscribe failed";
           }
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.id) seenMsgIds.add(data.id);
-          if (data.attachment) appendFileMsg(cfg.name, data.attachment, true);
-        } else {
-          appendSys("File upload failed.");
-        }
+      });
+
+      mqttClient.on("message", async (topic, message) => {
+        if (topic !== activeTopic) return;
+        try {
+          const payload = JSON.parse(message.toString());
+          if (payload.sender === MY_ID) return;
+
+          if (payload.type === "presence") {
+            activePeers.set(payload.sender, Date.now());
+            updatePresenceUI();
+            return;
+          }
+
+          if (payload.type === "call-signal") {
+            await handleCallSignal(payload);
+            return;
+          }
+
+          if (payload.id && seenIds.has(payload.id)) return;
+          if (payload.id) seenIds.add(payload.id);
+
+          if (activePass && payload.ct) {
+            const decrypted = await decryptText(payload.ct, activePass, roomCode);
+            if (decrypted === null) {
+              showSystemMessage("🔒 Ek message/file mili (Alag password ki wajah se locked hai)");
+              return;
+            }
+            try {
+              const obj = JSON.parse(decrypted);
+              if (obj && (obj.kind === "text" || obj.kind === "file")) {
+                appendMessageObj(obj, payload.name || "Friend", false);
+              } else {
+                appendMessageObj({ kind: "text", text: decrypted }, payload.name || "Friend", false);
+              }
+            } catch (e) {
+              appendMessageObj({ kind: "text", text: decrypted }, payload.name || "Friend", false);
+            }
+          }
+        } catch (e) {}
+      });
+
+      mqttClient.on("reconnect", () => {
+        statusDot.classList.remove("online");
+        chatStatus.textContent = "Reconnecting...";
+      });
+
+      mqttClient.on("error", () => {
+        statusDot.classList.remove("online");
+        chatStatus.textContent = "Connection error";
+      });
+
+      chatInput.focus();
+    }
+
+    async function publishEncrypted(obj) {
+      if (!activeTopic || !mqttClient || !mqttClient.connected) {
+        showSystemMessage("Connecting... ek second baad bhejein.");
+        return;
+      }
+      let cipherText = "";
+      try {
+        cipherText = await encryptText(JSON.stringify(obj), activePass, activeRoomCode);
       } catch (e) {
-        appendSys("File upload error.");
+        showSystemMessage("Encryption error: Page ko HTTPS (GitHub Pages) se kholein.");
+        return;
+      }
+
+      const msgId = Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+      seenIds.add(msgId);
+
+      const payload = JSON.stringify({
+        type: "chat",
+        id: msgId,
+        sender: MY_ID,
+        name: myName,
+        ct: cipherText
+      });
+
+      mqttClient.publish(activeTopic, payload, { qos: 0 }, (err) => {
+        if (!err) appendMessageObj(obj, myName, true);
+        else showSystemMessage("Send error: " + err.message);
+      });
+    }
+
+    async function sendChatMessage() {
+      const text = chatInput.value.trim();
+      if (!text) return;
+      chatInput.value = "";
+      emojiBar.classList.remove("show");
+      await publishEncrypted({ kind: "text", text });
+    }
+
+    function compressImageToDataUrl(file, maxWidth = 640, quality = 0.65) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            let w = img.width, h = img.height;
+            if (w > maxWidth) { h = Math.round((h * maxWidth) / w); w = maxWidth; }
+            const canvas = document.createElement("canvas");
+            canvas.width = w; canvas.height = h;
+            canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL("image/jpeg", quality));
+          };
+          img.onerror = reject;
+          img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleFileSelected(file) {
+      if (!file) return;
+      if (file.type.startsWith("image/")) {
+        showSystemMessage("Photo compress karke bhej rahe hain...");
+        try {
+          const dataUrl = await compressImageToDataUrl(file, 640, 0.65);
+          await publishEncrypted({ kind: "file", mime: "image/jpeg", fileName: file.name, dataUrl });
+        } catch (err) { showSystemMessage("Photo read error."); }
+      } else {
+        if (file.size > 150 * 1024) {
+          showSystemMessage("File bahut badi hai (max ~150 KB PDF/doc/txt).");
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+          await publishEncrypted({
+            kind: "file",
+            mime: file.type || "application/octet-stream",
+            fileName: file.name,
+            dataUrl: e.target.result
+          });
+        };
+        reader.readAsDataURL(file);
       }
       fileInput.value = "";
     }
 
-    async function startAudioCall() {
-      const payload = {
-        id: Date.now() + "-call",
-        type: "call",
-        senderId: cfg.deviceId,
-        name: cfg.name
-      };
-      seenMsgIds.add(payload.id);
-      appendSys("📞 Voice call signal sent to room...");
-      const encrypted = await encryptPayload(payload);
-      fetch(`https://ntfy.sh/${getTopic()}`, { method: "POST", body: encrypted }).catch(() => {});
+    // --- Calculator Logic ---
+    function evaluateExpression(raw) {
+      const clean = raw.replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-");
+      if (!/^[0-9+\-*/.%]+$/.test(clean)) return "Error";
+      try {
+        const result = Function('"use strict"; return (' + clean.replace(/%/g, "/100") + ')')();
+        if (typeof result !== "number" || !Number.isFinite(result)) return "Error";
+        return String(Math.round(result * 1e9) / 1e9);
+      } catch (e) { return "Error"; }
     }
 
-    // --- UI HELPERS ---
-    function appendMsg(name, text, isMe, senderId) {
-      const box = document.getElementById("messages");
-      const div = document.createElement("div");
-      div.className = "msg " + (isMe ? "me" : "other");
-      const meta = document.createElement("div");
-      meta.className = "meta";
-      meta.textContent = `${name} • ${senderId.slice(-4)}`;
-      const body = document.createElement("div");
-      body.textContent = text;
-      div.append(meta, body);
-      box.appendChild(div);
-      box.scrollTop = box.scrollHeight;
-    }
-
-    function appendFileMsg(name, att, isMe) {
-      const box = document.getElementById("messages");
-      const div = document.createElement("div");
-      div.className = "msg " + (isMe ? "me" : "other");
-      const meta = document.createElement("div");
-      meta.className = "meta";
-      meta.textContent = `${name} • File`;
-      div.appendChild(meta);
-
-      if (att.type && att.type.startsWith("image/")) {
-        const img = document.createElement("img");
-        img.src = att.url;
-        div.appendChild(img);
-      } else if (att.type && att.type.startsWith("audio/")) {
-        const audio = document.createElement("audio");
-        audio.controls = true; audio.src = att.url;
-        div.appendChild(audio);
-      } else {
-        const a = document.createElement("a");
-        a.href = att.url; a.target = "_blank"; a.textContent = att.name || "Download File";
-        div.appendChild(a);
+    function handleKey(val) {
+      if (val === "C") {
+        expr = ""; calcHistory.textContent = ""; updateDisplay(); return;
       }
-      box.appendChild(div);
-      box.scrollTop = box.scrollHeight;
-    }
-
-    function appendSys(text) {
-      const box = document.getElementById("messages");
-      const div = document.createElement("div");
-      div.className = "msg sys";
-      div.textContent = text;
-      box.appendChild(div);
-      box.scrollTop = box.scrollHeight;
-    }
-
-    // --- ANTI-INTRUSION CONTROLS ---
-    function allowDevice() {
-      if (pendingAlertDevice && !cfg.allowed.includes(pendingAlertDevice)) {
-        cfg.allowed.push(pendingAlertDevice);
-        persistCfg();
+      if (val === "DEL") {
+        expr = expr.slice(0, -1); updateDisplay(); return;
       }
-      document.getElementById("alert-bar").classList.remove("show");
-      pendingAlertDevice = null;
-    }
-
-    function blockAlertDevice() {
-      if (pendingAlertDevice) {
-        cfg.blocked.push(pendingAlertDevice);
-        persistCfg();
-        fetch(`https://ntfy.sh/${getTopic()}`, { method: "POST", body: "BLOCK:" + pendingAlertDevice }).catch(() => {});
-        appendSys(`Blocked device ${pendingAlertDevice.slice(-6)}.`);
+      if (val === "=") {
+        const cleanCode = expr.trim();
+        if (getActiveUnlockCodes().has(cleanCode)) {
+          expr = ""; updateDisplay(); openAuthBox(""); return;
+        }
+        if (!expr) return;
+        calcHistory.textContent = expr;
+        const computed = evaluateExpression(expr);
+        expr = computed === "Error" ? "" : computed;
+        display.value = computed;
+        return;
       }
-      document.getElementById("alert-bar").classList.remove("show");
-      pendingAlertDevice = null;
+      if (display.value === "Error" && expr === "") display.value = "0";
+      expr += val;
+      updateDisplay();
     }
 
-    // --- SETTINGS ---
-    function openSettings() {
-      document.getElementById("set-name").value = cfg.name;
-      document.getElementById("set-code").value = cfg.code;
-      document.getElementById("set-room").value = cfg.room;
-      document.getElementById("set-master").value = cfg.master;
-      document.getElementById("set-blocked").value = cfg.blocked.join(", ");
-      document.getElementById("settings-modal").classList.add("show");
-    }
-    function closeSettings() { document.getElementById("settings-modal").classList.remove("show"); }
-    function saveSettings() {
-      cfg.name = document.getElementById("set-name").value.trim() || cfg.name;
-      cfg.code = document.getElementById("set-code").value.trim() || cfg.code;
-      cfg.room = document.getElementById("set-room").value.trim() || cfg.room;
-      cfg.master = document.getElementById("set-master").value.trim();
-      lastPollTime = Math.floor(Date.now() / 1000) - 3600;
-      seenMsgIds.clear();
-      document.getElementById("messages").innerHTML = "";
-      persistCfg();
-      closeSettings();
-      startReliableSync();
-      appendSys("Settings updated & reconnected.");
-    }
+    // --- Events ---
+    document.querySelectorAll("button.key").forEach((btn) => {
+      btn.addEventListener("click", () => handleKey(btn.dataset.val));
+    });
+
+    document.getElementById("authCancelBtn").addEventListener("click", backToCalculator);
+    document.getElementById("authJoinBtn").addEventListener("click", () => {
+      const rName = inputName.value.trim() || myName;
+      const rCode = inputRoom.value.trim();
+      const rPass = inputPass.value;
+      if (!rCode || !rPass) {
+        alert("Room Code aur Password dono zaroori hain.");
+        return;
+      }
+      myName = rName;
+      localStorage.setItem("desmos_name", myName);
+      localStorage.setItem("desmos_last_room", rCode);
+      saveRoomToList(rCode);
+      connectToRoom(rCode, rPass);
+    });
+
+    document.getElementById("saveUnlockBtn").addEventListener("click", () => {
+      const newCode = inputUnlockCode.value.trim();
+      if (!/^[0-9]{3,12}$/.test(newCode)) {
+        unlockNote.style.color = "#f87171";
+        unlockNote.textContent = "Sirf 3 se 12 digits ka number daalein.";
+        return;
+      }
+      localStorage.setItem("desmos_custom_unlock", newCode);
+      unlockNote.style.color = "#34d399";
+      unlockNote.textContent = "Saved! Ab Calculator me '" + newCode + "=' se chat khulega.";
+    });
+
+    document.getElementById("settingsBtn").addEventListener("click", () => openAuthBox(activeRoomCode || ""));
+    document.getElementById("exitBtn").addEventListener("click", backToCalculator);
+    document.getElementById("attachBtn").addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files[0]) handleFileSelected(e.target.files[0]);
+    });
+    document.getElementById("sendChatBtn").addEventListener("click", sendChatMessage);
+    chatInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") sendChatMessage();
+    });
+
+    callBtn.addEventListener("click", startCall);
+    acceptCallBtn.addEventListener("click", acceptIncomingCall);
+    hangupCallBtn.addEventListener("click", () => endCall(true));
 
     // Init
-    persistCfg();
+    checkForUpdate();
+    refreshCalcNotifications();
+    startBackgroundWatcher();
   </script>
 </body>
 </html>
