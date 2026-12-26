@@ -831,7 +831,6 @@
       bgClient.on("message", (topic, message) => {
         if (!topic.startsWith(TOPIC_PREFIX)) return;
         const roomCode = topic.slice(TOPIC_PREFIX.length);
-        // Ignore if user is currently inside that exact room
         if (activeRoomCode === roomCode && !chatView.classList.contains("hidden")) return;
         try {
           const payload = JSON.parse(message.toString());
@@ -949,7 +948,7 @@
       authBox.classList.remove("hidden");
       inputName.value = myName;
       inputRoom.value = prefillRoom || localStorage.getItem("desmos_last_room") || "";
-      inputPass.value = "";
+      inputPass.value = localStorage.getItem("desmos_last_pass") || "";
       inputUnlockCode.value = localStorage.getItem("desmos_custom_unlock") || "";
       unlockNote.textContent = "";
       renderSavedRooms();
@@ -1310,18 +1309,18 @@
       }
       if (val === "=") {
         const cleanCode = expr.trim();
-       if (getActiveUnlockCodes().has(cleanCode)) {
-  expr = "";
-  updateDisplay();
-  const savedRoom = localStorage.getItem("desmos_last_room");
-  const savedPass = localStorage.getItem("desmos_last_pass");
-  if (savedRoom && savedPass) {
-    connectToRoom(savedRoom, savedPass);
-  } else {
-    openAuthBox("");
-  }
-  return;
-}
+        if (getActiveUnlockCodes().has(cleanCode)) {
+          expr = "";
+          updateDisplay();
+          const savedRoom = localStorage.getItem("desmos_last_room");
+          const savedPass = localStorage.getItem("desmos_last_pass");
+          if (savedRoom && savedPass) {
+            connectToRoom(savedRoom, savedPass);
+          } else {
+            openAuthBox("");
+          }
+          return;
+        }
         if (!expr) return;
         calcHistory.textContent = expr;
         const computed = evaluateExpression(expr);
