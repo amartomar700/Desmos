@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DESMOS Calculator</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #05070d;
+      color: #e6f1ff;
+    }
+    .card {
+      width: 340px;
+      background: rgba(15, 22, 38, 0.92);
+      border: 1px solid rgba(56, 232, 255, 0.25);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 0 28px rgba(56, 232, 255, 0.12);
+    }
+    .display {
+      width: 100%;
+      padding: 14px;
+      font-size: 22px;
+      text-align: right;
+      border-radius: 10px;
+      border: 1px solid #1f334d;
+      background: #0a101d;
+      color: #38e8ff;
+      margin-bottom: 12px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    button {
+      padding: 14px;
+      font-size: 16px;
+      border: none;
+      border-radius: 10px;
+      background: #141e30;
+      color: #fff;
+      cursor: pointer;
+    }
+    button:hover { background: #1e2d47; }
+    .op { color: #38e8ff; background: #102036; }
+    .accent { background: #8a5cff; }
+    .accent:hover { background: #7344e6; }
+    .status {
+      margin-top: 10px;
+      font-size: 13px;
+      min-height: 18px;
+      color: #9bb3cc;
+      text-align: center;
+    }
+    .hidden { display: none; }
+    .room-btn {
+      width: 100%;
+      margin-top: 8px;
+      text-align: left;
+      background: #0f1b2d;
+      border: 1px solid rgba(56, 232, 255, 0.2);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 1. Calculator Disguise Screen -->
+  <div id="calcScreen" class="card">
+    <input id="calcDisplay" class="display" type="text" readonly value="" placeholder="0" />
+    <div class="grid">
+      <button onclick="clearDisplay()">C</button>
+      <button class="op" onclick="press('/')">÷</button>
+      <button class="op" onclick="press('*')">×</button>
+      <button class="op" onclick="backspace()">⌫</button>
+
+      <button onclick="press('7')">7</button>
+      <button onclick="press('8')">8</button>
+      <button onclick="press('9')">9</button>
+      <button class="op" onclick="press('-')">-</button>
+
+      <button onclick="press('4')">4</button>
+      <button onclick="press('5')">5</button>
+      <button onclick="press('6')">6</button>
+      <button class="op" onclick="press('+')">+</button>
+
+      <button onclick="press('1')">1</button>
+      <button onclick="press('2')">2</button>
+      <button onclick="press('3')">3</button>
+      <button class="accent" style="grid-row: span 2;" onclick="handleEquals()">=</button>
+
+      <button style="grid-column: span 2;" onclick="press('0')">0</button>
+      <button onclick="press('.')">.</button>
+    </div>
+    <div id="statusMsg" class="status"></div>
+  </div>
+
+  <!-- 2. Unlocked Secure Screen -->
+  <div id="vaultScreen" class="card hidden">
+    <h3 style="margin-top:0; color:#38e8ff;">DESMOS Secure Rooms</h3>
+    <p id="deviceLabel" style="font-size:12px; color:#8ba3c7;"></p>
+    <button class="room-btn" onclick="openRoom(1)">Room 1 (ntfy encrypted)</button>
+    <button class="room-btn" onclick="openRoom(2)">Room 2 (ntfy encrypted)</button>
+    <button class="room-btn" style="background:#3a1d2d;" onclick="logout()">Lock App</button>
+  </div>
+
+  <script>
+    const display = document.getElementById('calcDisplay');
+    const statusMsg = document.getElementById('statusMsg');
+
+    function getDeviceId() {
+      if (window.AndroidBridge && typeof window.AndroidBridge.getAndroidId === 'function') {
+        return window.AndroidBridge.getAndroidId();
+      }
+      let id = localStorage.getItem('desmos_device_id');
+      if (!id) {
+        id = 'web_' + Math.random().toString(36).slice(2, 12);
+        localStorage.setItem('desmos_device_id', id);
+      }
+      return id;
+    }
+
+    function press(val) {
+      display.value += val;
+      statusMsg.textContent = '';
+    }
+
+    function backspace() {
+      display.value = display.value.slice(0, -1);
+    }
+
+    function clearDisplay() {
+      display.value = '';
+      statusMsg.textContent = '';
+    }
+
+    // Safe arithmetic evaluator (eval / Function ke bina)
+    function calculateSafe(expr) {
+      const tokens = expr.match(/(\d+(?:\.\d+)?|\.\d+|[+\-*/])/g);
+      if (!tokens || tokens.join('') !== expr.replace(/\s+/g, '')) return 'Error';
+
+      let nums = [];
+      let ops = [];
+      const prec = { '+': 1, '-': 1, '*': 2, '/': 2 };
+
+      const applyOp = () => {
+        const b = nums.pop();
+        const a = nums.pop();
+        const op = ops.pop();
+        if (op === '+') nums.push(a + b);
+        else if (op === '-') nums.push(a - b);
+        else if (op === '*') nums.push(a * b);
+        else if (op === '/') nums.push(b === 0 ? NaN : a / b);
+      };
+
+      for (const t of tokens) {
+        if (!isNaN(t)) {
+          nums.push(parseFloat(t));
+        } else {
+          while (ops.length && prec[ops[ops.length - 1]] >= prec[t]) {
+            applyOp();
+          }
+          ops.push(t);
+        }
+      }
+      while (ops.length) applyOp();
+
+      const res = nums[0];
+      return Number.isFinite(res) ? String(Number(res.toFixed(8))) : 'Error';
+    }
+
+    async function handleEquals() {
+      const input = display.value.trim();
+      if (!input) return;
+
+      // Agar sirf numbers daale hain (jaise 1001), toh backend se secret code check karo
+      if (/^\d{4,12}$/.test(input)) {
+        const unlocked = await verifyCodeWithServer(input);
+        if (unlocked) return;
+      }
+
+      // Normal math calculation
+      display.value = calculateSafe(input);
+    }
+
+    async function verifyCodeWithServer(code) {
+      statusMsg.textContent = 'Checking...';
+      const deviceId = getDeviceId();
+
+      try {
+        const res = await fetch('/api/verify-key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code, deviceId })
+        });
+        const data = await res.json();
+
+        if (!res.ok || !data.ok) {
+          statusMsg.textContent = '';
+          return false; // Normal number ki tarah treat karega
+        }
+
+        localStorage.setItem('desmos_token', data.token);
+        showVault(deviceId);
+        return true;
+      } catch {
+        statusMsg.textContent = 'Server connect nahi ho paaya';
+        return false;
+      }
+    }
+
+    async function verifySavedToken() {
+      const token = localStorage.getItem('desmos_token');
+      if (!token) return;
+
+      const deviceId = getDeviceId();
+      try {
+        const res = await fetch('/api/verify-token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, deviceId })
+        });
+        if (res.ok) {
+          showVault(deviceId);
+        } else {
+          localStorage.removeItem('desmos_token');
+        }
+      } catch {
+        // Offline hone par lock hi rakhein
+      }
+    }
+
+    function showVault(deviceId) {
+      document.getElementById('calcScreen').classList.add('hidden');
+      document.getElementById('vaultScreen').classList.remove('hidden');
+      document.getElementById('deviceLabel').textContent = 'Bound Device: ' + deviceId;
+    }
+
+    function openRoom(num) {
+      alert('Opening encrypted ntfy.sh Room ' + num);
+    }
+
+    function logout() {
+      localStorage.removeItem('desmos_token');
+      display.value = '';
+      statusMsg.textContent = '';
+      document.getElementById('vaultScreen').classList.add('hidden');
+      document.getElementById('calcScreen').classList.remove('hidden');
+    }
+
+    verifySavedToken();
+  </script>
+</body>
+</html>
