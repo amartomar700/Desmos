@@ -1,59 +1,71 @@
 const crypto = require('crypto');
 
-const SERVER_SECRET = process.env.DESMOS_SECRET_KEY;
+const SECRET_KEY = process.env.DESMOS_SECRET_KEY;
 
-function verifyToken(token) {
-  if (!token || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
+function base64UrlDecode(str) {
+  str = str.replace(/-/g, '+').replace(/_/g, '/');
+  while (str.length % 4) str += '=';
+  return Buffer.from(str, 'base64').toString('utf8');
+}
 
-  const [header, body, signature] = parts;
-  const expectedSig = crypto
-    .createHmac('sha256', SERVER_SECRET)
-    .update(`${header}.${body}`)
-    .digest('base64url');
+function base64UrlEncode(buffer) {
+  return buffer
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=/g, '');
+}
 
-  // Timing-safe comparison (hacker timing attack se bachne ke liye)
-  const sigBuf = Buffer.from(signature);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
+module.exports = (req, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', 'no-store');
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ valid: false, error: 'Method not allowed' });
+  }
+
+  if (!SECRET_KEY) {
+    return res.status(500).json({ valid: false, error: 'Server misconfigured' });
   }
 
   try {
-    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    const { token } = req.body || {};
+    if (!token || typeof token !== 'string') {
+      return res.status(401).json({ valid: false, error: 'Token missing' });
+    }
+
+    const parts = token.split('.');
+    if (parts.length !== 3) {
+      return res.status(401).json({ valid: false, error: 'Malformed token' });
+    }
+
+    const [encodedHeader, encodedPayload, signature] = parts;
+    const dataToVerify = `${encodedHeader}.${encodedPayload}`;
+
+    const expectedSig = base64UrlEncode(
+      crypto.createHmac('sha256', SECRET_KEY).update(dataToVerify).digest()
+    );
+
+    const sigBuf = Buffer.from(signature);
+    const expectedBuf = Buffer.from(expectedSig);
+
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+      return res.status(401).json({ valid: false, error: 'Invalid signature' });
+    }
+
+    const payload = JSON.parse(base64UrlDecode(encodedPayload));
     const now = Math.floor(Date.now() / 1000);
-    if (!payload.exp || payload.exp < now) return null; // Expired
-    return payload;
-  } catch {
-    return null;
+
+    if (payload.exp && payload.exp < now) {
+      return res.status(401).json({ valid: false, error: 'Token expired' });
+    }
+
+    return res.status(200).json({
+      valid: true,
+      role: payload.role || 'user',
+      exp: payload.exp
+    });
+  } catch (err) {
+    return res.status(401).json({ valid: false, error: 'Verification failed' });
   }
-}
-
-module.exports = function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-
-  if (req.method === 'OPTIONS') return res.status(200).end();
-  if (req.method !== 'POST') {
-    return res.status(405).json({ ok: false, message: 'Method not allowed' });
-  }
-
-  if (!SERVER_SECRET) {
-    return res.status(500).json({ ok: false, message: 'Server secret missing' });
-  }
-
-  const { token, deviceId } = req.body || {};
-  const payload = verifyToken(token);
-
-  if (!payload) {
-    return res.status(401).json({ ok: false, message: 'Token invalid ya expire ho chuka hai' });
-  }
-
-  if (deviceId && payload.did !== deviceId) {
-    return res.status(403).json({ ok: false, message: 'Device mismatch' });
-  }
-
-  return res.status(200).json({ ok: true, sub: payload.sub, exp: payload.exp });
 };
