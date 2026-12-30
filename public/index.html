@@ -635,7 +635,7 @@
           return false;
         }
         const data = await res.json();
-        if (data && data.valid) return true;
+        if (data && (data.ok || data.valid)) return true;
         localStorage.removeItem(TOKEN_KEY);
         return false;
       } catch (e) {
@@ -648,11 +648,11 @@
         const res = await fetch("/api/verify-key", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code })
+          body: JSON.stringify({ code, deviceId: MY_ID })
         });
         if (!res.ok) return false;
         const data = await res.json();
-        if (data && data.valid && data.token) {
+        if (data && (data.ok || data.valid) && data.token) {
           localStorage.setItem(TOKEN_KEY, data.token);
           return true;
         }
@@ -676,14 +676,12 @@
       const tokens = clean.match(/(\d+(?:\.\d+)?|\.\d+|[+\-*/])/g);
       if (!tokens || tokens.join("") !== clean) return "Error";
 
-      // Handle leading negative/positive sign
       if (tokens[0] === "-" && tokens.length > 1) {
         tokens.splice(0, 2, "-" + tokens[1]);
       } else if (tokens[0] === "+" && tokens.length > 1) {
         tokens.shift();
       }
 
-      // Convert numbers
       const vals = [];
       const ops = [];
       for (let i = 0; i < tokens.length; i++) {
@@ -697,7 +695,6 @@
       }
       if (vals.length !== ops.length + 1) return "Error";
 
-      // Pass 1: * and /
       const newVals = [vals[0]];
       const newOps = [];
       for (let i = 0; i < ops.length; i++) {
@@ -714,7 +711,6 @@
         }
       }
 
-      // Pass 2: + and -
       let result = newVals[0];
       for (let i = 0; i < newOps.length; i++) {
         if (newOps[i] === "+") result += newVals[i + 1];
